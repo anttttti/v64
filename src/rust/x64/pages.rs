@@ -18,7 +18,7 @@
 //! With x64_page_legacy32 (P7.3), so does 32-bit code in legacy protected
 //! mode: compiled as compatibility mode's, translated through the 32-bit
 //! paging and TLB (cpu::translate_address), with LEGACY_KEY besides.
-use super::{extended, jac, memory, pagegen, paging, physical, state};
+use super::{extended, hints, jac, memory, pagegen, paging, physical, state};
 use crate::cpu::{apic, cpu, execution, global_pointers as gp};
 use crate::jitrt::capacity;
 use crate::jitrt::chain::ChainTable;
@@ -141,6 +141,8 @@ struct X86Page {
     /// compile, which run() repeats at its next miss
     volatile: Vec<u16>,
     volatile_new: bool,
+    /// looked up in the list of an earlier run (hints.rs)
+    looked_up: bool,
 }
 /// The runtime's own state
 struct X86Extra {
@@ -1113,6 +1115,19 @@ pub unsafe fn run(budget: u32) -> Attempt {
             HEAT_BATCH = HeatBatch::NONE;
             let state = r.pages.entry(page).or_default();
             state.heat += heat;
+            // (an earlier run compiled this code: so does this one, now, with
+            // the entries it had then)
+            if mode == MODE_LONG && !state.x.looked_up && hints::any() {
+                state.x.looked_up = true;
+                if let Some(known) = plain_page(page).and_then(|b| hints::find(b)) {
+                    state.entries.iter_mut().zip(known).for_each(|(e, k)| *e |= k);
+                    state.entries[offset as usize / 64] |= 1 << (offset % 64);
+                    state.entry_count = state.entries.iter().map(|w| w.count_ones()).sum();
+                    state.heat = 0;
+                    step_profile::note_event(event::MISS, event::MISS_COMPILE);
+                    return compile(page);
+                }
+            }
             // (32-bit code's first compile waits for LEGACY_HEAT, which also
             // gathers the page crossings spans take (P7.3b; compatibility
             // mode since M9: compiled at HOT, its pages chained before any
@@ -1527,6 +1542,15 @@ unsafe fn execute_inner(slot: u32, budget: u32, rip: u64) -> Attempt {
     }
 }
 
+/// The bytes of a page of 64-bit code in guest RAM (the key of such a page is
+/// its number)
+unsafe fn plain_page(page: u32) -> Option<&'static [u8]> {
+    if is_device(page) || is_extended(page) || physical_key(page) != page {
+        return None;
+    }
+    let at = crate::cpu::memory::mem8.add((page as usize) << 12);
+    Some(std::slice::from_raw_parts(at, 4096))
+}
 unsafe fn compile(page: u32) -> Attempt { compile_mode(page, false) }
 /// compile(page), or with `hot` its recompile with inline access lookups
 /// (P4.14), which is no compile of its own: no backoff
@@ -1609,6 +1633,9 @@ unsafe fn compile_mode(page: u32, hot: bool) -> Attempt {
         }
         bytes
     };
+    if let Some(bytes) = plain_page(page) {
+        hints::learn(bytes, &entries);
+    }
     // Likely function starts: 16-byte aligned after INT3 padding (MSVC x64
     // code). Serving them from the first compile avoids most recompiles for
     // entries that other pages call later. (Guesses: an instruction's last

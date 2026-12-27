@@ -5,6 +5,7 @@ pub mod decode;
 pub mod execute;
 pub mod extended;
 pub mod helpers;
+pub mod hints;
 pub mod jac;
 pub mod memory;
 pub mod pagegen;

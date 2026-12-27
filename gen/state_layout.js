@@ -476,6 +476,10 @@ export const STATICS = {
     // some entry maps the VGA frame buffer
     "x64/jac.rs": { JAC: "cache", FRAME_BUFFER_WRITES: "cache", ENTRIES: "machine" },
     "x64/execute.rs": { DECODE_CACHE: "cache" },
+    // the code pages compiled in this run, and the list of an earlier one
+    // the rows of the instruction table found for an opcode: constant once found
+    "x64/decode.rs": { ROWS: "machine" },
+    "x64/hints.rs": { LEARNED: "machine", HINTS: "machine", HINT_BUFFER: "machine", HINT_HITS: "machine" },
     "x64/pagegen.rs": { SIZE_STATS: "debug", OUTLINE_ACCESS: "machine", BLOCK_COUNT: "machine", BUCKET_DISPATCH: "machine", CVT: "machine",
         STI_SHADOW: "machine", LOOPS: "machine", XMM_LOCALS: "machine",
         SSE_FAST_CHECK: "machine", I32_OPS: "machine", FAST_LOOKUP: "machine", FAST_CHAIN: "machine",
