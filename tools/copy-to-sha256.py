@@ -14,6 +14,19 @@ import importlib
 # keep in sync with HASH_LENGTH in fs2json.py
 HASH_LENGTH = 10
 
+# keep in sync with stored_name in fs2json.py
+def stored_name(file_hash: str, size: int, use_compression: bool, chunk_size: int) -> str:
+    chunked = f".{chunk_size}k" if chunk_size and size > 4 * chunk_size * 1024 else ""
+    return file_hash[0:HASH_LENGTH] + chunked + (".bin.zst" if use_compression else ".bin")
+
+def store_chunks(f, to_abs: str, chunk_size: int, zstd_module):
+    for index, data in enumerate(iter(lambda: f.read(chunk_size * 1024), b"")):
+        if zstd_module:
+            zstd_module.compress(io.BytesIO(data), f"{to_abs}.{index}")
+        else:
+            with open(f"{to_abs}.{index}", "wb") as piece:
+                piece.write(data)
+
 def hash_file(filename) -> str:
     with open(filename, "rb", buffering=0) as f:
         return hash_fileobj(f)
@@ -60,6 +73,9 @@ def main():
     args.add_argument("to_path", metavar="to", help="to")
     args.add_argument("--zstd", action="store_true", help="Use Zstandard compression")
 
+    args.add_argument("--chunk-size", type=int, default=0, metavar="KiB",
+                      help="Store files larger than four times this in pieces of this size, which are loaded one by one")
+
     args = args.parse_args()
 
     from_path = os.path.normpath(args.from_path)
@@ -77,11 +93,11 @@ def main():
         tar = None
 
     if tar:
-        handle_tar(logger, tar, to_path, args.zstd, zstd_module)
+        handle_tar(logger, tar, to_path, args.zstd, zstd_module, args.chunk_size)
     else:
-        handle_dir(logger, from_path, to_path, args.zstd, zstd_module)
+        handle_dir(logger, from_path, to_path, args.zstd, zstd_module, args.chunk_size)
 
-def handle_dir(logger, from_path: str, to_path: str, use_compression: bool, zstd_module):
+def handle_dir(logger, from_path: str, to_path: str, use_compression: bool, zstd_module, chunk_size: int):
     def onerror(oserror):
         logger.warning(oserror)
 
@@ -100,11 +116,15 @@ def handle_dir(logger, from_path: str, to_path: str, use_compression: bool, zstd
                 continue
 
             file_hash = hash_file(absname)
-            filename = file_hash[0:HASH_LENGTH] + (".bin.zst" if use_compression else ".bin")
+            filename = stored_name(file_hash, st.st_size, use_compression, chunk_size)
             to_abs = os.path.join(to_path, filename)
 
-            if os.path.exists(to_abs):
+            if os.path.exists(to_abs) or os.path.exists(to_abs + ".0"):
                 logger.info("Exists, skipped {} ({})".format(to_abs, absname))
+            elif "k.bin" in filename:
+                logger.info("Pieces of {} {}".format(absname, to_abs))
+                with open(absname, "rb") as src:
+                    store_chunks(src, to_abs, chunk_size, zstd_module)
             else:
                 if use_compression:
                     logger.info("Compressing {} {}".format(absname, to_abs))
@@ -113,16 +133,21 @@ def handle_dir(logger, from_path: str, to_path: str, use_compression: bool, zstd
                     logger.info("cp {} {}".format(absname, to_abs))
                     shutil.copyfile(absname, to_abs)
 
-def handle_tar(logger, tar, to_path: str, use_compression: bool, zstd_module):
+def handle_tar(logger, tar, to_path: str, use_compression: bool, zstd_module, chunk_size: int):
     for member in tar.getmembers():
         if member.isfile() or member.islnk():
             f = tar.extractfile(member)
             file_hash = hash_fileobj(f)
-            filename = file_hash[0:HASH_LENGTH] + (".bin.zst" if use_compression else ".bin")
+            size = f.seek(0, io.SEEK_END)
+            filename = stored_name(file_hash, size, use_compression, chunk_size)
             to_abs = os.path.join(to_path, filename)
 
-            if os.path.exists(to_abs):
+            if os.path.exists(to_abs) or os.path.exists(to_abs + ".0"):
                 logger.info("Exists, skipped {} ({})".format(to_abs, member.name))
+            elif "k.bin" in filename:
+                logger.info("Extracted pieces of {} ({})".format(to_abs, member.name))
+                f.seek(0)
+                store_chunks(f, to_abs, chunk_size, zstd_module)
             else:
                 if use_compression:
                     logger.info("Extracted and compressing {} ({})".format(to_abs, member.name))

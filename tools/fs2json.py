@@ -33,6 +33,11 @@ IDX_FILENAME = 6
 # keep in sync with HASH_LENGTH in copy-to-sha256.py
 HASH_LENGTH = 10
 
+# keep in sync with stored_name in copy-to-sha256.py
+def stored_name(file_hash: str, size: int, use_compression: bool, chunk_size: int) -> str:
+    chunked = f".{chunk_size}k" if chunk_size and size > 4 * chunk_size * 1024 else ""
+    return file_hash[0:HASH_LENGTH] + chunked + (".bin.zst" if use_compression else ".bin")
+
 S_IFLNK = 0xA000
 S_IFREG = 0x8000
 S_IFDIR = 0x4000
@@ -72,6 +77,9 @@ def main():
     args.add_argument("--zstd", action="store_true",
                       help="Use Zstandard compression")
 
+    args.add_argument("--chunk-size", type=int, default=0, metavar="KiB",
+                      help="As for copy-to-sha256.py: files larger than four times this are stored in pieces")
+
     args = args.parse_args()
 
     path = os.path.normpath(args.path)
@@ -82,9 +90,9 @@ def main():
         tar = None
 
     if tar:
-        (root, total_size) = handle_tar(logger, tar, args.zstd)
+        (root, total_size) = handle_tar(logger, tar, args.zstd, args.chunk_size)
     else:
-        (root, total_size) = handle_dir(logger, path, args.exclude, args.zstd)
+        (root, total_size) = handle_dir(logger, path, args.exclude, args.zstd, args.chunk_size)
 
     if False:
         # normalize the order of children, useful to debug differences between
@@ -106,7 +114,7 @@ def main():
     logger.info("Creating json ...")
     json.dump(result, args.out, check_circular=False, separators=(',', ':'))
 
-def handle_dir(logger, path, exclude, use_compression):
+def handle_dir(logger, path, exclude, use_compression, chunk_size):
     path = path + "/"
     exclude = exclude or []
     exclude = [os.path.join("/", os.path.normpath(p)) for p in exclude]
@@ -200,7 +208,7 @@ def handle_dir(logger, path, exclude, use_compression):
                 obj[IDX_TARGET] = target
             elif isfile:
                 file_hash = hash_file(absname)
-                filename = file_hash[0:HASH_LENGTH] + (".bin.zst" if use_compression else ".bin")
+                filename = stored_name(file_hash, st.st_size, use_compression, chunk_size)
                 existing = filename_to_hash.get(filename)
                 assert existing is None or existing == file_hash, "Collision in short hash (%s and %s)" % (existing, file_hash)
                 filename_to_hash[filename] = file_hash
@@ -215,7 +223,7 @@ def handle_dir(logger, path, exclude, use_compression):
 
     return (mainroot, total_size)
 
-def handle_tar(logger, tar, use_compression):
+def handle_tar(logger, tar, use_compression, chunk_size):
     mainroot = []
     filename_to_hash = {}
     total_size = 0
@@ -243,7 +251,8 @@ def handle_tar(logger, tar, use_compression):
             obj[IDX_MODE] |= S_IFREG
             f = tar.extractfile(member)
             file_hash = hash_fileobj(f)
-            filename = file_hash[0:HASH_LENGTH] + (".bin.zst" if use_compression else ".bin")
+            size = f.seek(0, os.SEEK_END)
+            filename = stored_name(file_hash, size, use_compression, chunk_size)
             existing = filename_to_hash.get(filename)
             assert existing is None or existing == file_hash, "Collision in short hash (%s and %s)" % (existing, file_hash)
             filename_to_hash[filename] = file_hash

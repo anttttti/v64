@@ -98,21 +98,98 @@ export function ServerFileStorageWrapper(file_storage, baseurl, zstd_decompress)
     this.storage = file_storage;
     this.baseurl = baseurl;
     this.zstd_decompress = zstd_decompress;
+    /**
+     * The pieces being loaded, by their name
+     * @type {Map<string, !Promise<Uint8Array>>}
+     */
+    this.loading = new Map();
 }
+
+/**
+ * Large files can be stored in pieces (--chunk-size of tools/fs2json.py and
+ * tools/copy-to-sha256.py): "<hash>.256k.bin.zst" stands for the files
+ * "<hash>.256k.bin.zst.0", ".1", ... of 256 KiB each before compression. A
+ * program of hundreds of megabytes is then not loaded, unpacked and kept
+ * whole when the guest reads a page of it.
+ * @param {string} sha256sum
+ * @return {number} the bytes of a piece; 0: stored whole
+ */
+function piece_size(sha256sum)
+{
+    const match = /\.(\d+)k\.bin/.exec(sha256sum);
+    return match ? +match[1] * 1024 : 0;
+}
+const PARALLEL_PIECES = 16;
+
+/**
+ * @param {string} sha256sum
+ * @param {number} index
+ * @param {number} length
+ * @return {!Promise<Uint8Array>}
+ */
+ServerFileStorageWrapper.prototype.read_piece = async function(sha256sum, index, length)
+{
+    const name = sha256sum + "." + index;
+    const data = await this.storage.read(name, 0, length, length);
+    if(data) return data;
+    let loading = this.loading.get(name);
+    if(!loading)
+    {
+        loading = this.load_from_server(name, length, sha256sum.endsWith(".zst")).finally(() => this.loading.delete(name));
+        this.loading.set(name, loading);
+    }
+    return await loading;
+};
+
+/**
+ * @param {string} sha256sum
+ * @param {number} offset
+ * @param {number} count
+ * @param {number} file_size
+ * @param {number} size
+ * @return {!Promise<Uint8Array>}
+ */
+ServerFileStorageWrapper.prototype.read_pieces = async function(sha256sum, offset, count, file_size, size)
+{
+    const end = Math.min(offset + count, file_size);
+    if(offset >= end) return new Uint8Array(0);
+    const first = Math.floor(offset / size), last = Math.floor((end - 1) / size);
+    const length = index => Math.min(size, file_size - index * size);
+    if(first === last)
+    {
+        const piece = await this.read_piece(sha256sum, first, length(first));
+        return piece.subarray(offset - first * size, end - first * size);
+    }
+    const result = new Uint8Array(end - offset);
+    let next = first;
+    const work = async () =>
+    {
+        while(next <= last)
+        {
+            const index = next++, start = index * size;
+            const piece = await this.read_piece(sha256sum, index, length(index));
+            const from = Math.max(offset, start), to = Math.min(end, start + size);
+            result.set(piece.subarray(from - start, to - start), from - offset);
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(PARALLEL_PIECES, last - first + 1) }, work));
+    return result;
+};
 
 /**
  * @param {string} sha256sum
  * @param {number} file_size
+ * @param {boolean=} compressed
  * @return {!Promise<Uint8Array>}
  */
-ServerFileStorageWrapper.prototype.load_from_server = function(sha256sum, file_size)
+ServerFileStorageWrapper.prototype.load_from_server = function(sha256sum, file_size, compressed = sha256sum.endsWith(".zst"))
 {
     return new Promise((resolve, reject) =>
     {
         load_file(this.baseurl + sha256sum, { done: async buffer =>
         {
             let data = new Uint8Array(buffer);
-            if(sha256sum.endsWith(".zst"))
+            if(compressed)
             {
                 data = new Uint8Array(
                     this.zstd_decompress(file_size, data)
@@ -133,6 +210,8 @@ ServerFileStorageWrapper.prototype.load_from_server = function(sha256sum, file_s
  */
 ServerFileStorageWrapper.prototype.read = async function(sha256sum, offset, count, file_size)
 {
+    const size = piece_size(sha256sum);
+    if(size) return await this.read_pieces(sha256sum, offset, count, file_size, size);
     const data = await this.storage.read(sha256sum, offset, count, file_size);
     if(!data)
     {
@@ -156,5 +235,6 @@ ServerFileStorageWrapper.prototype.cache = async function(sha256sum, data)
  */
 ServerFileStorageWrapper.prototype.uncache = function(sha256sum)
 {
+    // (the pieces of a file stay: another file may have the same content)
     this.storage.uncache(sha256sum);
 };
