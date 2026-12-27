@@ -188,11 +188,25 @@ where
         Ok(((value << (64 - bytes * 8)) as i64) >> (64 - bytes * 8))
     }
 }
+/// The rows of `opcode`. Every decode asks up to six times, and the two binary
+/// searches over the catalogue were 5 to 10% of a cold program's time: their
+/// result, which never changes, is kept in a direct-mapped table.
 fn candidates(opcode: u32) -> &'static [Encoding] {
+    const SLOTS: usize = 4096;
+    // (opcode, first, last); u32::MAX is no opcode
+    static mut ROWS: [(u32, u16, u16); SLOTS] = [(u32::MAX, 0, 0); SLOTS];
     let all = crate::decode::encodings();
-    let first = all.partition_point(|row| row.opcode < opcode);
-    let last = all.partition_point(|row| row.opcode <= opcode);
-    &all[first..last]
+    let slot = (opcode ^ opcode >> 8 ^ opcode >> 13 ^ opcode >> 20) as usize & (SLOTS - 1);
+    unsafe {
+        let (key, first, last) = ROWS[slot];
+        if key == opcode {
+            return &all[first as usize..last as usize];
+        }
+        let first = all.partition_point(|row| row.opcode < opcode);
+        let last = all.partition_point(|row| row.opcode <= opcode);
+        ROWS[slot] = (opcode, first as u16, last as u16);
+        &all[first..last]
+    }
 }
 fn invalid_long_opcode(opcode: u32) -> bool {
     matches!(
