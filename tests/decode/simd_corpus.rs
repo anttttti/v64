@@ -257,7 +257,7 @@ fn simd_decode_corpus() {
     .unwrap();
     println!("SIMD decode corpus: {} encodings, {valid} valid with every feature, {compared} also decoded by the IR decoder", rows.len());
     assert!(
-        rows.len() > 1_000_000 && names.len() == 688,
+        rows.len() > 1_000_000 && names.len() == 689,
         "{} {}",
         rows.len(),
         names.len()

@@ -62,6 +62,8 @@ export const FEATURES = [
     { name: "XGETBV1", cpuid: [0xD, 1, "eax", 2], requires: ["XSAVE"], milestone: "M5", phase: "P9" },
     // the last step of M5 (Q3)
     { name: "XSAVES", cpuid: [0xD, 1, "eax", 3], requires: ["XSAVEC"], milestone: "M5", phase: "P9" },
+    // carry-less multiplication, which some x86-64 programs refuse to start without
+    { name: "PCLMULQDQ", cpuid: [1, 0, "ecx", 1], requires: [], milestone: "M5", phase: "P9" },
 ];
 
 // The milestones released to the public setting cpu_features (4.1): all of

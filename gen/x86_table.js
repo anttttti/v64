@@ -921,6 +921,7 @@ for(let i = 0; i < 8; i++)
     }
     encodings.push(sse4(0x660F3837, SSE4_2)); // pcmpgtq
     for(const byte of [0x60, 0x61, 0x62, 0x63]) encodings.push(sse4(0x660F3A00 | byte, SSE4_2, { imm8: 1 })); // pcmp[ei]str[im]
+    encodings.push(sse4(0x660F3A44, "PCLMULQDQ", { imm8: 1 })); // pclmulqdq
     // MOVBE (memory only; 66 is the operand size; P10) and CRC32 share 0F 38
     // F0/F1, where F2 selects CRC32 (66 F2 0F 38 F1: r/m16) and F3 is #UD
     const movbe = { e: 1, custom: 1, skip: 1, refining: "rep", os: 1, reg_ud: 1, feature: "MOVBE" };

@@ -23,17 +23,18 @@ pub const XSAVEOPT: u32 = 1 << 12;
 pub const XSAVEC: u32 = 1 << 13;
 pub const XGETBV1: u32 = 1 << 14;
 pub const XSAVES: u32 = 1 << 15;
-pub const COUNT: usize = 16;
-pub const ALL: u32 = 0xFFFF;
+pub const PCLMULQDQ: u32 = 1 << 16;
+pub const COUNT: usize = 17;
+pub const ALL: u32 = 0x1FFFF;
 /// The other features each one requires (the always-present ones left out)
 #[rustfmt::skip]
-pub const REQUIRES: [u32; COUNT] = [0, SSSE3, SSE4_1, 0, XSAVE | SSE4_2, AVX, AVX, AVX, 0, 0, 0, 0, XSAVE, XSAVE, XSAVE, XSAVEC];
+pub const REQUIRES: [u32; COUNT] = [0, SSSE3, SSE4_1, 0, XSAVE | SSE4_2, AVX, AVX, AVX, 0, 0, 0, 0, XSAVE, XSAVE, XSAVE, XSAVEC, 0];
 /// Where CPUID reports each: (leaf, subleaf, register: 0 = EAX .. 3 = EDX, bit)
 #[rustfmt::skip]
-pub const CPUID: [(u32, u32, usize, u32); COUNT] = [(0x1, 0, 2, 9), (0x1, 0, 2, 19), (0x1, 0, 2, 20), (0x1, 0, 2, 26), (0x1, 0, 2, 28), (0x7, 0, 1, 5), (0x1, 0, 2, 12), (0x1, 0, 2, 29), (0x7, 0, 1, 3), (0x7, 0, 1, 8), (0x80000001, 0, 2, 5), (0x1, 0, 2, 22), (0xD, 1, 0, 0), (0xD, 1, 0, 1), (0xD, 1, 0, 2), (0xD, 1, 0, 3)];
+pub const CPUID: [(u32, u32, usize, u32); COUNT] = [(0x1, 0, 2, 9), (0x1, 0, 2, 19), (0x1, 0, 2, 20), (0x1, 0, 2, 26), (0x1, 0, 2, 28), (0x7, 0, 1, 5), (0x1, 0, 2, 12), (0x1, 0, 2, 29), (0x7, 0, 1, 3), (0x7, 0, 1, 8), (0x80000001, 0, 2, 5), (0x1, 0, 2, 22), (0xD, 1, 0, 0), (0xD, 1, 0, 1), (0xD, 1, 0, 2), (0xD, 1, 0, 3), (0x1, 0, 2, 1)];
 /// The lowest maximum basic leaf (cpuid_level) that lets CPUID report each
 #[rustfmt::skip]
-pub const MIN_CPUID_LEVEL: [u32; COUNT] = [0x1, 0x1, 0x1, 0xD, 0x1, 0x7, 0x1, 0x1, 0x7, 0x7, 0x1, 0x1, 0xD, 0xD, 0xD, 0xD];
+pub const MIN_CPUID_LEVEL: [u32; COUNT] = [0x1, 0x1, 0x1, 0xD, 0x1, 0x7, 0x1, 0x1, 0x7, 0x7, 0x1, 0x1, 0xD, 0xD, 0xD, 0xD, 0x1];
 /// Features the legacy (x86) profile may not have
 pub const X86_64_ONLY: u32 = LZCNT;
 // END GENERATED

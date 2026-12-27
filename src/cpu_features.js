@@ -186,6 +186,16 @@ export const CPU_FEATURES = {
             "x86_64"
         ],
         "released": true
+    },
+    "PCLMULQDQ": {
+        "bit": 16,
+        "requires": [],
+        "min_cpuid_level": 1,
+        "profiles": [
+            "x86",
+            "x86_64"
+        ],
+        "released": true
     }
 };
 

@@ -58,6 +58,17 @@ sse4_imm! {
     0x42 instr_660F3A42 instr_660F3A42_reg instr_660F3A42_mem; // mpsadbw
 }
 
+// pclmulqdq xmm, xmm/m128, imm8
+pub unsafe fn instr_660F3A44_reg(r1: i32, r2: i32, imm: i32) {
+    let result = simd_int::clmul(read_xmm128s(r2).bits(), read_xmm128s(r1).bits(), imm as u8);
+    write_xmm_reg128(r2, reg128::of_bits(result));
+}
+pub unsafe fn instr_660F3A44_mem(addr: i32, r: i32, imm: i32) {
+    let source = return_on_pagefault!(safe_read128s_aligned(addr)).bits();
+    let result = simd_int::clmul(read_xmm128s(r).bits(), source, imm as u8);
+    write_xmm_reg128(r, reg128::of_bits(result));
+}
+
 /// PEXTRB/PEXTRW/PEXTRD/EXTRACTPS: the element of `bytes` bytes of XMM `r`
 /// that imm8 selects
 pub unsafe fn extract(r: i32, bytes: usize, imm8: i32) -> u32 {

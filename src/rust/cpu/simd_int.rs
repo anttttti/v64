@@ -277,6 +277,19 @@ pub fn insertps(destination: [u8; 16], value: u32, imm8: u8) -> [u8; 16] {
     result
 }
 
+/// PCLMULQDQ: the carry-less product of the quadwords of `a` and `b` that
+/// imm8[0] and imm8[4] select
+pub fn clmul(a: u128, b: u128, imm8: u8) -> u128 {
+    let a = (a >> ((imm8 & 1) * 64)) as u64 as u128;
+    let mut b = (b >> ((imm8 >> 4 & 1) * 64)) as u64;
+    let mut product = 0;
+    while b != 0 {
+        product ^= a << b.trailing_zeros();
+        b &= b - 1;
+    }
+    product
+}
+
 /// PALIGNR as one i8x16.shuffle for compiled code (`n`: 8 or 16 bytes): the
 /// lanes over (destination, source), or over (destination, zero) when the
 /// second result is true (imm8 reaches beyond the source)
@@ -823,6 +836,44 @@ mod tests {
         // no match: the index is the element count
         let r = compare_strings(0x01, w(&[3]), w(&[4]), None, None);
         assert_eq!((r.mask, r.index), (0, 8));
+    }
+    #[test]
+    #[cfg(target_arch = "x86_64")]
+    fn clmul_matches_the_processor() {
+        use std::arch::x86_64::*;
+        if !std::arch::is_x86_feature_detected!("pclmulqdq") {
+            return;
+        }
+        #[target_feature(enable = "pclmulqdq")]
+        unsafe fn native<const I: i32>(a: u128, b: u128) -> u128 {
+            std::mem::transmute(_mm_clmulepi64_si128::<I>(
+                std::mem::transmute(a),
+                std::mem::transmute(b),
+            ))
+        }
+        let mut x = 0x9E37_79B9_7F4A_7C15_F39C_C060_5CED_C835u128;
+        let mut next = || {
+            x ^= x << 23;
+            x ^= x >> 57;
+            x ^= x << 26;
+            x
+        };
+        for i in 0..20_000 {
+            let (a, b) = match i {
+                0 => (0, 0),
+                1 => (!0, !0),
+                2 => (1 << 63 | 1 << 127, !0),
+                _ => (next(), next()),
+            };
+            unsafe {
+                assert_eq!(clmul(a, b, 0x00), native::<0x00>(a, b));
+                assert_eq!(clmul(a, b, 0x01), native::<0x01>(a, b));
+                assert_eq!(clmul(a, b, 0x10), native::<0x10>(a, b));
+                assert_eq!(clmul(a, b, 0x11), native::<0x11>(a, b));
+                // the other bits of imm8 are ignored
+                assert_eq!(clmul(a, b, 0xEE), native::<0x00>(a, b));
+            }
+        }
     }
     #[test]
     fn palignr_every_shift() {

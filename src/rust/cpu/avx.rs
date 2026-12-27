@@ -682,6 +682,11 @@ pub unsafe fn execute<M: Machine>(m: &mut M, i: &Instruction) -> Result<(), M::F
             let a = xmm(i.vvvv).to_le_bytes();
             set_xmm(i.reg, bytes(|b| simd_int::sse4_imm(op, a, b, i.imm8), b));
         },
+        // VPCLMULQDQ
+        (3, 1, 0x44) => {
+            let b = source(m, i, 16, false)?;
+            set_xmm(i.reg, simd_int::clmul(xmm(i.vvvv), b, i.imm8));
+        },
         // VPALIGNR
         (3, 1, 0x0F) => {
             let b = source(m, i, 16, false)?;

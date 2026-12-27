@@ -1924,6 +1924,12 @@ unsafe fn sse4(d: &Decoded) -> Result<bool, Fault> {
             }
             state::write_flags64(state::read_flags64() & !0x8D5 | result.flags as u64);
         },
+        // PCLMULQDQ
+        0x0F3A44 => {
+            guard(true)?;
+            let v = source(d, 128, true, false)?;
+            put_xmm(r, simd_int::clmul(xmm(r), v, imm));
+        },
         0x0F3A0C..=0x0F3A0E | 0x0F3A42 => {
             guard(true)?;
             let v = source(d, 128, true, false)?;
