@@ -1741,9 +1741,10 @@ V86.prototype.zstd_decompress = function(decompressed_size, src)
     dbg_assert(!this.zstd_context);
     this.zstd_context = cpu.zstd_create_ctx(src.length);
 
-    new Uint8Array(cpu.wasm_memory.buffer).set(src, cpu.zstd_get_src_ptr(this.zstd_context));
+    new Uint8Array(cpu.wasm_memory.buffer).set(src, cpu.zstd_get_src_ptr(this.zstd_context) >>> 0);
 
-    const ptr = cpu.zstd_read(this.zstd_context, decompressed_size);
+    // Unsigned: past 2 GiB the address comes back negative, and slice() then counts from the end of the memory.
+    const ptr = cpu.zstd_read(this.zstd_context, decompressed_size) >>> 0;
     const result = cpu.wasm_memory.buffer.slice(ptr, ptr + decompressed_size);
     cpu.zstd_read_free(ptr, decompressed_size);
 
